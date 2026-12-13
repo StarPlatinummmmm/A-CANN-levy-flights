@@ -1,6 +1,6 @@
 # Reproduction guide
 
-Run the [quick start](README.md) from the repository root. CPU execution uses BrainPy and JAX. A GPU is optional. The command `python reproduce.py all` runs the three numerical experiments, generates figures and checks the outputs. Each experiment writes its own files under `results/`. Rendered PDFs, PNGs and the GIF go to `outputs/`. The tracked [validation tables](validation/README.md) and [examples](examples/) stay fixed.
+Run the [quick start](README.md) from the repository root. For the versions used in the Python 3.13 CPU run, install [the pinned dependencies](requirements-lock.txt) with `python -m pip install -r requirements-lock.txt`. CPU execution uses BrainPy and JAX. A GPU is optional. The command `python reproduce.py all` runs the three numerical experiments, generates figures and checks the outputs. Each experiment writes its own files under `results/`. Rendered PDFs, PNGs and the GIF go to `outputs/`. The tracked [validation tables](validation/README.md) and [examples](examples/) stay fixed.
 
 `python reproduce.py check` tests the periodic seam, explicit recurrent sums, the Euler update, cell crossings, the lag estimator and the first-revisit rule. `python reproduce.py validate` checks complete seed sets, finite paths, trace-derived quantiles, recall order and the projected regime and efficiency trends. The [figure guide](COVERAGE.md) links each panel to its simulation.
 

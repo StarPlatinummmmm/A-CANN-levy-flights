@@ -2,6 +2,7 @@
 
 [![NeurIPS 2021](https://img.shields.io/badge/NeurIPS-2021-334155)](https://proceedings.neurips.cc/paper_files/paper/2021/hash/8c249675aea6c3cbd91661bbae767ff1-Abstract.html)
 [![Supplement](https://img.shields.io/badge/Paper-Supplement-1466a0)](https://proceedings.neurips.cc/paper_files/paper/2021/file/8c249675aea6c3cbd91661bbae767ff1-Supplemental.pdf)
+[![Code License: MIT](https://img.shields.io/badge/Code%20License-MIT-008177)](LICENSE)
 [![CANNs](https://img.shields.io/badge/CANNs-1.5.0-008177)](https://pypi.org/project/canns/1.5.0/)
 
 **Xingsi Dong<sup>1,2,3,∗</sup>, Tianhao Chu<sup>1,2,3,∗</sup>, Tiejun Huang<sup>4</sup>, Zilong Ji<sup>1,2,3,†</sup> and Si Wu<sup>1,2,3,†</sup>**
@@ -60,3 +61,7 @@ See [parameters](PARAMETERS.md), [reproduction instructions](REPRODUCIBILITY.md)
   url = {https://proceedings.neurips.cc/paper_files/paper/2021/hash/8c249675aea6c3cbd91661bbae767ff1-Abstract.html}
 }
 ```
+
+## License
+
+The reproduction code is available under the [MIT License](LICENSE).

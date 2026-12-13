@@ -18,4 +18,4 @@ On the controls plate, grey traces show individual trials or layouts and the col
 
 ## Published reference
 
-The [published staircase](reference/staircase.csv) contains 159 ranks. The 19 [frequency markers](reference/intervals.csv) give α = 0.725 by linear regression in log coordinates. These digitized points enter only the reference check. The simulated density in Figure 4f is empirical. Its curvature and the absence of a consistent rank trend under first-repeat stopping leave the paper’s specific scaling laws unresolved.
+The [published staircase](reference/staircase.csv) contains 159 ranks. The 19 [frequency markers](reference/intervals.csv) give α = 0.725 by linear regression in log coordinates. These digitized points enter only the reference check. The simulated density in Figure 4f is empirical.
