@@ -1,4 +1,4 @@
-"""Plot model trajectories and the separate digitized proceedings references."""
+"""Plot the projected model, full neural fields and discrete recall trials."""
 
 from pathlib import Path
 
@@ -121,92 +121,274 @@ def phase():
     movie(fig, update, "walks")
 
 
+def survival(ax, d, col, label):
+    ax.step(
+        np.sort(d),
+        np.arange(len(d), 0, -1) / len(d),
+        where="pre",
+        color=col,
+        label=label,
+    )
+    ax.set(yscale="log", ylabel="Survival probability")
+
+
 def spatial():
-    fig, axes = plate()
-    for a, mu, col in zip(axes[:2], (0.95, 0.05), (BLUE, RED)):
-        z = np.array(
+    from matplotlib.collections import LineCollection
+
+    from measures import read
+
+    fig, axes = plate(rows=2)
+    data = read("field")
+    near = data[(data["mu"] == 0.05) & (data["noise"] == "shared")]
+    # Pair the same seed in both regimes, at the lower median near-threshold ratio.
+    idx = int(near["seed"][np.argsort(near["q99_to_median"])[1]]) - 33
+    for j, (mu, color) in enumerate(((0.95, BLUE), (0.05, RED))):
+        paths = np.array(
             [np.load(ROOT / f"field-{mu}-{s}.npz")["path"] for s in range(33, 37)]
         )
-        square(a, z[0])
-        a.plot(*z[0].T, lw=0.8, color=col)
-        a.set_title(f"Full field, μ = {mu}")
-        lengths = np.linalg.norm(np.diff(z, axis=1), axis=2).ravel()
-        axes[2].plot(
-            np.sort(lengths / np.median(lengths)),
-            np.arange(len(lengths), 0, -1) / len(lengths),
-            color=col,
-            label=f"μ = {mu}",
+        path = paths[idx] * (1000 if j == 0 else 1)
+        square(axes[j], path)
+        if j == 0:
+            axes[j].set(xlabel="x (mrad)", ylabel="y (mrad)")
+        segments = LineCollection(
+            np.stack([path[:-1], path[1:]], axis=1), cmap="viridis", lw=0.95
+        )
+        segments.set_array(np.arange(len(path) - 1))
+        axes[j].add_collection(segments)
+        axes[j].scatter(*path[[0, -1]].T, c=[INK, RED], s=12, zorder=3)
+        axes[j].set_title(f"Full field, μ = {mu}")
+        steps = np.linalg.norm(np.diff(paths, axis=1), axis=2)
+        survival(axes[2], steps.ravel() / np.median(steps), color, f"μ = {mu}")
+        a = axes[j + 3]
+        a.plot(
+            np.arange(1, len(path)),
+            steps[idx] / np.median(steps[idx]),
+            color=color,
+            lw=0.7,
+        )
+        a.set(
+            title=f"Step lengths, μ = {mu}",
+            xlabel="Time (τᵥ)",
+            ylabel="Step / median",
+            yscale="log",
+            ylim=(0.01, 300),
+            xlim=(0, 400),
         )
     axes[2].set(
-        title="Normalised displacement",
-        xlabel="Step / median step",
-        ylabel="Survival probability",
-        yscale="log",
+        xscale="log",
+        xlabel="Step / median",
+        title="Pooled steps, four seeds",
+        xlim=(0.1, 300),
     )
-    axes[2].legend()
+    axes[2].legend(
+        loc="lower left", handlelength=1.1, handletextpad=0.4, borderaxespad=0.1
+    )
+    for mode, c, symbol in [("shared", RED, "o"), ("local", BLUE, "s")]:
+        for k in range(33, 37):
+            block = data[(data["noise"] == mode) & (data["seed"] == k)]
+            axes[5].plot(
+                [0, 1],
+                block["q99_to_median"][np.argsort(-block["mu"])],
+                symbol + "-",
+                mfc="white",
+                lw=0.9,
+                color=c,
+                label=mode.capitalize() if k == 33 else None,
+            )
+    axes[5].set(
+        title="Adaptation noise",
+        xlim=(-0.2, 1.2),
+        xlabel="Distance to threshold μ",
+        ylabel="99th percentile / median",
+        yscale="log",
+        ylim=(1, 130),
+    )
+    axes[5].set_xticks([0, 1], ["0.95", "0.05"])
+    axes[5].legend(loc="upper left")
     finish(fig, "field")
 
 
 def memory():
+    from measures import density, intervals, rank_quartiles, read
+
     fig, axes = plate(rows=2)
-    records = [np.load(ROOT / f"recall-2-{s}.npz") for s in (31, 32, 33)]
-    trace = records[0]
-    z = np.unwrap(trace["path"], axis=0)
-    a = axes[0]
-    items = trace["items"]
-    items += 2 * np.pi * np.round((z.mean(0) - items) / (2 * np.pi))
-    a.scatter(*items.T, s=4, color="#bac9d1")
-    a.plot(*z.T, color=BLUE, lw=0.7)
-    square(a, z)
-    a.set_title("Hebbian field, seed 31")
-    ds = np.concatenate(
-        [
-            np.linalg.norm(np.diff(np.unwrap(r["path"], axis=0)[::20], axis=0), axis=1)
-            for r in records
-        ]
+    runs = [np.load(ROOT / f"memory-shared-{s}.npz") for s in range(31, 37)]
+    # Show the lower median prefix length among the six full simulations.
+    k = np.argsort([len(r["events"]) for r in runs])[2]
+    run = runs[k]
+    t = run["events"][:, 0]
+    z = np.unwrap(run["path"], axis=0)
+    z -= z[0].copy()
+    items = run["items"] - run["items"][0]
+    a, b, c, d, e, f = axes
+    # Display the actual item mask near the initial cue.
+    from scipy.ndimage import gaussian_filter
+
+    xy = np.rint(items * 120 / (2 * np.pi)).astype(int) % 120
+    mask = np.zeros((120, 120))
+    mask[tuple(xy.T)] = 1.0
+    patch = np.arange(-15, 16) % 120
+    image = gaussian_filter(mask, 0.52, mode="wrap")[np.ix_(patch, patch)]
+    extent = 15.5 * np.pi / 60
+    a.imshow(
+        image.T,
+        extent=(-extent, extent, -extent, extent),
+        origin="lower",
+        cmap="Blues",
+        interpolation="bilinear",
     )
-    axes[1].hist(ds, bins=np.geomspace(ds.min(), ds.max(), 32), color=BLUE)
-    axes[1].set(
-        title="Full trajectory, three seeds",
-        xlabel="Step over τ (rad)",
-        ylabel="Count",
+    a.scatter([0], [0], facecolors="none", edgecolors=RED, s=56, lw=0.9)
+    a.set(
+        title="Stored centres near the cue",
+        xlabel="x from cue (rad)",
+        ylabel="y from cue (rad)",
+    )
+    square(b, z)
+    b.plot(*z.T, color=INK, lw=0.55)
+    b.plot(*z[: t[-1] + 1].T, color=BLUE, lw=1.2)
+    b.scatter(*z[[0, -1]].T, s=16, color=[RED, GREEN], lw=0, zorder=4)
+    b.set(
+        title=f"Full path, seed {31 + k}",
+        xlabel="x from cue (rad)",
+        ylabel="y from cue (rad)",
+    )
+    for name, color in (("local", BLUE), ("shared", RED)):
+        step = []
+        for seed in range(31, 37):
+            with np.load(ROOT / f"memory-{name}-{seed}.npz") as rec:
+                step.extend(
+                    np.linalg.norm(
+                        np.diff(np.unwrap(rec["path"], axis=0), axis=0), axis=1
+                    )
+                )
+        survival(c, np.array(step) / np.median(step), color, name.capitalize())
+    c.set(
+        title="Single-step displacements",
+        xlabel="Step / median",
         xscale="log",
-        yscale="log",
+        xlim=(0.1, 150),
+        ylim=(0.0001, 1.3),
     )
-    for record, seed, c in zip(records, (31, 32, 33), (BLUE, GREEN, RED)):
-        steps = record["events"][:, 0]
-        rank = np.arange(1, len(steps) + 1)
-        axes[2].step(steps, rank, where="post", label=str(seed), color=c)
-        axes[3].plot(rank[1:], np.diff(steps), "o-", color=c)
-    axes[2].set(
-        title="First-revisit stopping rule",
-        xlabel="Integration step",
+    c.legend(loc="lower left")
+    rank = np.arange(1, len(t) + 1)
+    d.step(t, rank, where="post", color=BLUE)
+    d.set(
+        title="Before the first repeat",
+        xlabel="Model time",
         ylabel="Items recalled",
+        xlim=(0, t[-1] * 1.04),
+        ylim=(0, len(t) * 1.07),
     )
-    axes[2].legend(title="Seed", loc="lower right")
-    axes[3].set(
-        title="Simulated intervals",
+    e.plot(rank[1:], np.diff(t), color=BLUE, lw=0.9)
+    e.set(
+        title="Retrieval bursts",
         xlabel="Recall rank",
-        ylabel="Interval (steps)",
-        yscale="log",
+        ylabel="Interval (time units)",
+        ylim=(0, None),
     )
-    rank, t = np.loadtxt("reference/staircase.csv", delimiter=",", skiprows=1).T
-    axes[4].step(t, rank, color=INK)
-    axes[4].set(
-        xticks=[0, 4000, 8000, 12000],
-        title="Paper trace (Fig. 4D)",
-        xlabel="Published time index",
-        ylabel="Items recalled",
-    )
-    x, y = np.loadtxt("reference/intervals.csv", delimiter=",", skiprows=1).T
-    slope, b = np.polyfit(x, y, 1)
-    axes[5].scatter(x, y, color=RED, s=12)
-    axes[5].plot(x, slope * x + b, color=INK, label=f"α = {-1 - slope:.3f}")
-    axes[5].legend()
-    axes[5].set(
-        title="Paper markers (Fig. 4F)", xlabel="log(interval)", ylabel="log(frequency)"
+    trials = list(intervals(read("returns")))
+    gaps = np.concatenate([g for _, g in trials])
+    x, y = density(gaps)
+    f.loglog(x, y, "o-", lw=0.9, color=RED)
+    f.set(
+        title=f"{len(gaps):,} intervals, {len(trials)} trials",
+        xlabel="Interval (time units)",
+        ylabel="Probability density",
     )
     finish(fig, "figure4")
+
+    fig, (a, b, c, d, e, f) = plate(rows=2)
+    for stem, color, label in (
+        ("returns-local", BLUE, "Local"),
+        ("returns", RED, "Shared"),
+    ):
+        data = list(intervals(read(stem)))
+        counts = np.array([len(trial) - 1 for trial, _ in data])
+        a.step(
+            np.arange(1, counts.max() + 1),
+            [np.mean(counts >= i) for i in range(1, counts.max() + 1)],
+            color=color,
+            label=label,
+        )
+        gaps = np.concatenate([g for _, g in data])
+        survival(b, gaps / np.median(gaps), color, label)
+    a.set(
+        title="First-repeat stopping",
+        xlabel="Recall rank",
+        ylabel="Fraction reaching rank",
+        ylim=(0, 1.05),
+    )
+    a.legend()
+    b.set(
+        xlabel="Interval / median",
+        title="Intervals before stopping",
+        xscale="log",
+        xlim=(0.1, 30),
+    )
+    b.legend(loc="lower left")
+    for trial, g in trials:
+        if len(g) >= 29:
+            quartiles = rank_quartiles(trial["step"][:-1])
+            c.plot([1, 2, 3, 4], quartiles, color=INK, lw=0.5, alpha=0.2)
+    values = np.array(
+        [rank_quartiles(trial["step"][:-1]) for trial, g in trials if len(g) >= 29]
+    )
+    c.plot([1, 2, 3, 4], values.mean(0), "o-", color=RED)
+    c.set(
+        title=f"Strict recall, {len(values)} trials ≥ 30 items",
+        xlabel="Rank quartile",
+        ylabel="Mean interval",
+        xticks=[1, 2, 3, 4],
+        ylim=(0, None),
+    )
+    for record in runs:
+        t = record["discoveries"][:, 0]
+        d.step(
+            t, np.arange(1, len(t) + 1), color=GREEN, alpha=0.65, lw=0.9, where="post"
+        )
+        e.plot([1, 2, 3, 4], rank_quartiles(t), color=INK, lw=0.8, alpha=0.35)
+    e.plot(
+        [1, 2, 3, 4],
+        np.mean([rank_quartiles(x["discoveries"][:, 0]) for x in runs], axis=0),
+        "o-",
+        color=GREEN,
+    )
+    d.set(
+        title="Continuing exploration",
+        xlabel="Model time",
+        ylabel="Distinct items",
+        xticks=[0, 4000, 8000, 12000],
+    )
+    e.set(
+        title="First hits, six full runs",
+        xlabel="Rank quartile",
+        ylabel="Mean interval",
+        xticks=[1, 2, 3, 4],
+        ylim=(0, None),
+    )
+    data = read("recall")
+    for seed in (31, 32, 33):
+        group = data[data["seed"] == seed]
+        f.plot(
+            range(5),
+            [
+                group["distinct"][group["condition"] == name][0]
+                for name in ("fixed", "adaptation", "local", "random", "shared")
+            ],
+            "o-",
+            lw=0.8,
+        )
+    f.set(
+        title="Full runs, paired seeds",
+        ylabel="Distinct items",
+        ylim=(0, None),
+    )
+    f.set_xticks(
+        range(5), ["Fixed", "SFA", "Local", "Random", "Shared"], rotation=32, ha="right"
+    )
+    for record in runs:
+        record.close()
+    finish(fig, "returns")
 
 
 def main():

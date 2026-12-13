@@ -40,7 +40,7 @@ def test_euler_and_periodic_convolution():
         rate[i, j] * np.roll(np.asarray(model.conn_mat), (i, j), axis=(0, 1))
         for i, j in np.ndindex(rate.shape)
     )
-    model.step(0)
+    model.advance(bm.zeros_like(model.u.value), 0.0)
     np.testing.assert_allclose(
         model.u.value, u + DT * (-u + rec - v), rtol=2e-5, atol=3e-5
     )
@@ -61,3 +61,49 @@ def test_hebbian_column():
         np.testing.assert_allclose(
             np.asarray(result).reshape(120, 120)[x, y], expected, rtol=1e-5
         )
+
+
+def test_reentry_after_leaving_radius():
+    from network import RADIUS
+
+    hits, count, stop = detect_recalls(
+        [3, 3, 3, 3, 4], np.array([0.0, RADIUS, RADIUS + 0.01, 0.0, 0.0])
+    )
+    assert hits == [(0, 3), (4, 4)] and count == 1 and stop
+
+
+def test_shared_gain_increments():
+    model = SpatialField(mu=0.05, size=16)
+    u = np.asarray(model.u.value).copy()
+    v = np.asarray(model.v.value).copy()
+    model.advance(bm.zeros_like(model.u.value), 1.0)
+    np.testing.assert_allclose(model.v.value - v, model.noise_v * u, atol=1e-7)
+
+
+def test_discrete_weight_breaks_translation_symmetry():
+    m = SpatialField(seed=31)
+    assert np.unique(m.items, axis=0).shape == (1600, 2)
+
+    def column(i):
+        impulse = np.zeros((120, 120))
+        impulse[i, 0] = 1
+        return np.asarray(m._accel_Irec(bm.asarray(impulse.ravel()))).reshape(120, 120)
+
+    assert not np.allclose(np.roll(column(0), 7, axis=0), column(7))
+
+
+def test_stopped_intervals():
+    from measures import intervals
+
+    records = np.array(
+        [
+            (1, 0, False),
+            (2, 4, False),
+            (3, 16, True),
+            (1, 0, False),
+            (2, 7, False),
+            (3, 11, True),
+        ],
+        dtype=[("rank", int), ("step", int), ("repeat", bool)],
+    )
+    assert [d.tolist() for t, d in intervals(records)] == [[4], [7]]

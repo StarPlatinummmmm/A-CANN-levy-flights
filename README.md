@@ -20,7 +20,9 @@
 
 Near the onset of spontaneous motion, noisy adaptation changes how far a bump moves. In the projected model, long displacements interrupt local exploration. Across 144 walks per condition, the ratio of the 99th percentile to the median step rises from **3.64 to 26.05** as μ falls from 0.95 to 0.05 at γ = 0.6.
 
-This reconstruction follows the projected stochastic equations, the nonlinear two-dimensional field and the discrete Hebbian memory network. The field uses [CANNs](https://pypi.org/project/canns/) and [canns-lib](https://pypi.org/project/canns-lib/) for state updates and toroidal geometry. [Coverage](COVERAGE.md) separates these simulations from measurements extracted from the paper.
+The full simulations use [CANNs](https://pypi.org/project/canns/) for neural dynamics and [canns-lib](https://pypi.org/project/canns-lib/) for periodic geometry. In the [continuous field](examples/field.pdf), a shared fluctuation in adaptation produces long excursions near the travelling-wave threshold. Independent fluctuations of the same per-neuron variance give much shorter relative tails.
+
+In the [discrete network](examples/figure4.pdf), Hebbian weights store 1,600 patterns on a two-dimensional sheet. Retrieval proceeds in bursts. Across 96 starting cues, the median number of items recalled before the first repeat is **20.5** with shared fluctuations and **5** with independent fluctuations. The [paired trials](examples/returns.pdf) separate first-repeat recall from continuing exploration.
 
 ## Quick start
 
@@ -39,12 +41,12 @@ python reproduce.py all
 | Command | Output | Preview |
 |---|---|---|
 | `python reproduce.py reduced` | Projected walks, lag exponents and search scores | [Figure 3](examples/figure3.pdf) |
-| `python reproduce.py field` | Nonlinear field, two conditions × four seeds | [Field](examples/field.pdf) |
-| `python reproduce.py recall` | Hebbian recall, three conditions × three layouts | [Figure 4](examples/figure4.pdf) |
+| `python reproduce.py field` | Two distances to threshold × two noise conditions × four seeds | [Field](examples/field.pdf) |
+| `python reproduce.py recall` | Discrete memory, first returns and fixed-point probes | [Figure 4](examples/figure4.pdf) · [Controls](examples/returns.pdf) |
 | `python reproduce.py figures` | Rebuild the plates and animation from the three runs | [Walks](examples/walks.gif) |
 | `python reproduce.py validate` | Check trajectories and summary statistics | [Metrics](validation/metrics.json) |
 
-See [parameters](PARAMETERS.md), [reproduction instructions](REPRODUCIBILITY.md) and [numerical results](validation/README.md).
+See [parameters](PARAMETERS.md), [reproduction instructions](REPRODUCIBILITY.md), [figure coverage](COVERAGE.md) and [numerical results](validation/README.md).
 
 ## Citation
 

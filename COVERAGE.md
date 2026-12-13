@@ -1,11 +1,21 @@
 # Results by experiment
 
-| Target | Evidence | Result |
+| Target | Simulation | Result |
 |---|---|---|
-| Fig. 3A | Analytical boundary μ = γ²/2 | Separates the two projected regimes for μ > 0. |
-| Fig. 3B–F | [Projected simulations](validation/reduced.csv) | The fitted index crosses 2 near μ = 0.405 at γ = 0.9. The highest measured search efficiency occurs at μ = 0.01. |
-| Eqs. 2–4 | [Nonlinear field](validation/field.csv) | Mean within-run median step increases from 0.0148 to 0.2321 rad near threshold. The normalised survival curves overlap closely. This run establishes increased mobility but leaves the full-field tail transition unresolved. |
-| Fig. 4B–E | [Memory simulations](validation/recall.csv) | Noisy adaptation yields 30, 26 and 37 distinct items over the full record. First-revisit stopping gives 10, 7 and 6 recalls. These short series leave the temporal power law unresolved. |
-| Fig. 4D and F | [Paper staircase](reference/staircase.csv) and [frequency markers](reference/intervals.csv) | The published trace contains 159 ranks. A fit to its 19 plotted frequency markers yields α = 0.725. |
+| Fig. 3A–F | [Projected dynamics](examples/figure3.pdf) | The analytical boundary is μ = γ²/2. At γ = 0.9 the fitted lag index crosses 2 near μ = 0.405. Search efficiency peaks at μ = 0.01 in the sampled range. |
+| Fig. 3B–C | [Nonlinear field](examples/field.pdf) | With shared adaptation fluctuations, the pooled 99th percentile divided by the median step rises from 2.56 to 47.00 as μ falls from 0.95 to 0.05. All four seeds show the transition. |
+| Fig. 4A–C | [Discrete memory](examples/figure4.pdf) | The recurrent matrix sums 1,600 pattern outer products. Local motion alternates with long excursions. The single-step quantile ratio is 8.83–11.02 across six runs. |
+| Fig. 4D–F | [First-repeat trials](validation/returns.csv) | Retrieval occurs in bursts. Among 2,438 intervals, the median is 7 and the 99th percentile is 87.63 time units. The empirical distribution has a long upper tail. |
+| Fig. 4D–E | [Stopping and continued exploration](examples/returns.pdf) | Under first-repeat stopping, intervals show no consistent increase with rank. During continued exploration, the mean time between new discoveries grows from 15.85 in the first quartile to 27.58 in the last. |
 
-Panels a–b of the [memory plate](examples/figure4.pdf) describe continuous exploration. Panels c–d use the first-revisit rule. Panels e–f show measurements from the proceedings PDF. Figures 1–2 introduce the model schematically.
+## Reading the figures
+
+The full-field plate pairs seed 36 across both values of μ. Its near-threshold quantile ratio is the lower median of four seeds. Path colour advances from purple to yellow, with dark and red dots marking the endpoints. Panels a and b use different spatial units.
+
+Figure 4 shows the lower median recall count among six layouts (seed 36). Panel a shows stored centres near the cue with a narrow display kernel. Panel b shows the unwrapped path and highlights the prefix through the last successful recall in blue. Panel c pools unit-time steps from six complete trajectories per noise condition. Panels d and e end before the first repeated entry. Panel f pools intervals before stopping across 96 trials.
+
+On the controls plate, grey traces show individual trials or layouts and the coloured curves in c and e show their means. Panel f compares the two adaptation controls, local noise, shared noise on an unstratified layout (Random) and shared noise on a stratified layout (Shared).
+
+## Published reference
+
+The [published staircase](reference/staircase.csv) contains 159 ranks. The 19 [frequency markers](reference/intervals.csv) give α = 0.725 by linear regression in log coordinates. These digitized points enter only the reference check. The simulated density in Figure 4f is empirical. Its curvature and the absence of a consistent rank trend under first-repeat stopping leave the paper’s specific scaling laws unresolved.
