@@ -10,6 +10,8 @@ Both axes share the scalar adaptation fluctuation. The two components of the add
 
 The lag fit matches the sample mean of log(1 + s²/(2a²)) to its stationary expectation. Figure 3 reports the effective index min(2, ν), where ν is the fitted lag exponent. The separate Hill estimate uses the largest 1% of radial steps. A search counts distinct cells of width a intersected by the piecewise linear path in the plane, excluding its starting cell, per unit path length. The example path ranks at the median of the largest step per walker.
 
+The [animation](examples/walks.gif) uses μ = 0.25 for the Brownian path to make its motion visible on the shared axes. It reuses the random streams and selection rule of the μ = 0.95 benchmark. Both animation panels use γ = 0.6, with the Brownian–Lévy boundary at μ = γ²/2 = 0.18. Figure 3 and the benchmark statistics retain the original conditions.
+
 ## Two-dimensional networks
 
 | Quantity | Continuous field | Discrete Hebbian memory |

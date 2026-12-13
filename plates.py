@@ -10,8 +10,12 @@ ROOT = Path("results")
 
 
 def walk(mu):
+    with np.load(ROOT / f"walks-{mu}.npz") as data:
+        return representative_path(data["delta"])
+
+
+def representative_path(delta):
     # A typical path selected by the median maximum jump across all walkers.
-    delta = np.load(ROOT / f"walks-{mu}.npz")["delta"]
     peaks = np.linalg.norm(delta, axis=2).max(0)
     idx = np.argsort(peaks)[len(peaks) // 2]
     return np.vstack([np.zeros(2), delta[:, idx].cumsum(0)])
@@ -100,16 +104,58 @@ def phase():
             a.set_ylim(0.9, 2.13)
             a.legend(loc="lower right" if key == "mu" else "lower left")
     finish(fig, "figure3")
+    walk_movie()
+
+
+def walk_movie():
+    """Compare projected paths on one scale and one clock."""
+    from reduced import simulate
+
+    # Reuse the Brownian benchmark's random streams with a more mobile
+    # movie-only condition, still above the boundary mu = gamma**2 / 2.
+    mu_b, mu_l, gamma = 0.25, 0.05, 0.6
+    seed = np.random.SeedSequence(2021).spawn(1)[0]
+    delta, _ = simulate(mu_b, gamma, seed, 0.025)
+    brownian, levy = representative_path(delta), walk(mu_l)
     fig, axes = plate(2)
+    limit = 100
+    ticks = np.linspace(-limit, limit, 5)
+    for ax, mu, name in zip(axes, (mu_b, mu_l), ("Brownian regime", "Lévy regime")):
+        # Reserve room for three-digit tick labels and the y-axis title.
+        box = ax.get_position()
+        ax.set_position([box.x0 + 2 / 210, box.y0, box.width - 3 / 210, box.height])
+        ax.set(
+            xlim=(-limit, limit), ylim=(-limit, limit), aspect="equal",
+            xticks=ticks, yticks=ticks, xlabel="x (rad)", ylabel="y (rad)",
+            title=f"{name}   ·   μ = {mu}   γ = {gamma}",
+        )
+        ax.grid(color="#e4ebef", lw=0.5)
+        ax.set_axisbelow(True)
+
+    # Keep the inset fixed throughout playback. Its scale accounts for its
+    # smaller physical width, so the magnification is measured in pixels/rad.
+    left = axes[0]
+    fraction, zoom = 0.38, 2.5
+    half = limit * fraction / zoom
+    center = (brownian.min(0) + brownian.max(0)) / 2
+    inset = left.inset_axes([0.03, 0.59, fraction, fraction])
+    inset.set(xlim=center[0] + np.array([-half, half]),
+              ylim=center[1] + np.array([-half, half]),
+              xticks=[], yticks=[], aspect="equal", facecolor="#f5faff")
+    inset.spines[:].set(visible=True, color="#80aaca", linewidth=0.7)
+    left.indicate_inset_zoom(inset, edgecolor=BLUE, linewidth=0.65)
+    left.text(0.57, 0.80, f"{zoom}× zoom", transform=left.transAxes, color=BLUE)
+    bar = 10 * zoom / (2 * limit)
+    left.plot([0.57, 0.57 + bar], [0.72, 0.72], transform=left.transAxes,
+              color=INK, solid_capstyle="butt", lw=1.5)
+    left.text(0.73, 0.72, "10 rad", transform=left.transAxes, va="center")
+
     artists = []
-    for ax, mu, col, name in zip(
-        axes, (0.95, 0.05), (BLUE, RED), ("Brownian regime", "Lévy regime")
+    for ax, p, col in (
+        (left, brownian, BLUE), (inset, brownian, BLUE), (axes[1], levy, RED)
     ):
-        p = walk(mu)
-        square(ax, p)
-        ax.set_title(f"{name}   ·   μ = {mu}   γ = 0.6")
-        (line,) = ax.plot([], [], color=col, lw=1)
-        (dot,) = ax.plot([], [], "o", color=INK, ms=4)
+        (line,) = ax.plot([], [], color=col, lw=0.8 if ax is inset else 1.1)
+        (dot,) = ax.plot([], [], "o", color=INK, ms=4, zorder=3)
         artists.append((line, dot, p))
 
     def update(i):

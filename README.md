@@ -15,7 +15,7 @@
 
 ![Two projected bump trajectories far from and near the travelling-wave threshold](examples/walks.gif)
 
-*Projected motion over 512 adaptation time constants. Each panel has its own spatial scale. The two paths use the same noise ratio and differ in their distance to the travelling-wave threshold.*
+*Both paths cover 512 adaptation time constants on the same spatial scale. At γ = 0.6, the animation compares a Brownian path (μ = 0.25, inset enlarged 2.5×) with a Lévy path (μ = 0.05).*
 
 ## Overview
 
