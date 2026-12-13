@@ -1,0 +1,10 @@
+condition,seed,before_repeat,repeat,distinct
+Fixed field,31,6,False,6
+Fixed field,32,8,False,8
+Fixed field,33,5,False,5
+Adaptation,31,6,False,6
+Adaptation,32,8,True,8
+Adaptation,33,5,False,5
+Noisy adaptation,31,10,True,30
+Noisy adaptation,32,7,True,26
+Noisy adaptation,33,6,True,37

@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "Please cite the NeurIPS paper when using this reproduction."
+title: "Noisy Adaptation Generates Lévy Flights in Attractor Neural Networks"
+type: software
+authors:
+  - {given-names: Xingsi, family-names: Dong}
+  - {given-names: Tianhao, family-names: Chu}
+  - {given-names: Tiejun, family-names: Huang}
+  - {given-names: Zilong, family-names: Ji}
+  - {given-names: Si, family-names: Wu}
+url: https://proceedings.neurips.cc/paper_files/paper/2021/hash/8c249675aea6c3cbd91661bbae767ff1-Abstract.html
