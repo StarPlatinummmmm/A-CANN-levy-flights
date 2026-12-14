@@ -35,23 +35,26 @@ def square(ax, path):
 
 
 def phase():
-    data = np.genfromtxt(ROOT / "reduced.csv", names=True, delimiter=",")
+    from measures import read
+
+    data = read("reduced")
+    scores = read("search")
     fig, axes = plate(rows=2)
     ax = axes[0]
-    gamma = np.linspace(0, 1, 120)
+    gamma = np.linspace(0, 1, 200)
     x = gamma**2 / 2
-    ax.fill_betweenx(gamma, -0.25, 0, color="#dbe9ea")
+    ax.fill_betweenx(gamma, -0.45, 0, color="#dbe9ea")
     ax.fill_betweenx(gamma, 0, x, color="#f8ddce")
     ax.fill_betweenx(gamma, x, 1, color="#d9eaf5")
     ax.plot(x, gamma, color=RED)
     ax.axvline(0, color=INK, lw=0.8)
     ax.axvline(0.1, color=INK, lw=0.6, ls=":")
     ax.axhline(0.9, color=INK, lw=0.6, ls=":")
-    ax.text(-0.14, 0.47, "Travelling", rotation=90, ha="center", va="center")
+    ax.text(-0.23, 0.47, "Travelling", rotation=90, ha="center", va="center")
     ax.text(0.52, 0.36, "Brownian", ha="center")
-    ax.text(0.17, 0.77, "Lévy", ha="center")
+    ax.text(0.225, 0.815, "Lévy", ha="center")
     ax.set(
-        xlim=(-0.25, 1),
+        xlim=(-0.45, 1),
         ylim=(0, 1),
         xlabel="Distance to threshold μ",
         ylabel="Noise ratio γ",
@@ -66,7 +69,7 @@ def phase():
         a.set_title(f"Projected path, μ = {mu}")
     for a, key, xlabel, sub in [
         (axes[3], "mu", "Distance to threshold μ", data[data["gamma"] == 0.9]),
-        (axes[4], "mu", "Distance to threshold μ", data[data["gamma"] == 0.9]),
+        (axes[4], "mu", "Distance to threshold μ", scores),
         (axes[5], "gamma", "Noise ratio γ", data[data["mu"] == 0.1]),
     ]:
         xs = np.unique(sub[key])
@@ -79,7 +82,15 @@ def phase():
                 for v in xs
             ]
         )
-        if not search:
+        if search:
+            a.axvspan(-0.45, 0, color="#dbe9ea", zorder=0)
+            a.axvspan(0, 0.9**2 / 2, color="#f8ddce", alpha=0.65, zorder=0)
+            a.axvspan(0.9**2 / 2, 1, color="#d9eaf5", alpha=0.7, zorder=0)
+            a.axvline(0, color=INK, lw=0.9, ls="--")
+            a.set(xlim=(-0.45, 1), xticks=[-0.4, 0, 0.4, 0.8], ylim=(-0.1, 5.1))
+            for center, regime in ((-0.23, "Wave"), (0.2, "Lévy"), (0.7, "Brownian")):
+                a.text(center, 4.55, regime, ha="center", color=INK)
+        else:
             xx = np.linspace(xs[0], xs[-1], 200)
             theory = 1 + 2 * (xx / 0.9**2 if key == "mu" else 0.1 / xx**2)
             a.plot(xx, np.minimum(2, theory), color=INK, label="Theory")
@@ -87,10 +98,11 @@ def phase():
         a.errorbar(
             xs,
             y.mean(1),
-            y.std(1, ddof=1),
+            y.std(1, ddof=1) / np.sqrt(y.shape[1]) if search else y.std(1, ddof=1),
             fmt="o" if not search else "o-",
             color=GREEN if search else RED,
-            capsize=2,
+            capsize=1.5 if search else 2,
+            elinewidth=0.7,
             label="Simulation",
         )
         a.set(
@@ -109,14 +121,8 @@ def phase():
 
 def walk_movie():
     """Compare projected paths on one scale and one clock."""
-    from reduced import simulate
-
-    # Reuse the Brownian benchmark's random streams with a more mobile
-    # movie-only condition, still above the boundary mu = gamma**2 / 2.
     mu_b, mu_l, gamma = 0.25, 0.05, 0.6
-    seed = np.random.SeedSequence(2021).spawn(1)[0]
-    delta, _ = simulate(mu_b, gamma, seed, 0.025)
-    brownian, levy = representative_path(delta), walk(mu_l)
+    brownian, levy = walk(mu_b), walk(mu_l)
     fig, axes = plate(2)
     limit = 100
     ticks = np.linspace(-limit, limit, 5)
@@ -125,8 +131,13 @@ def walk_movie():
         box = ax.get_position()
         ax.set_position([box.x0 + 2 / 210, box.y0, box.width - 3 / 210, box.height])
         ax.set(
-            xlim=(-limit, limit), ylim=(-limit, limit), aspect="equal",
-            xticks=ticks, yticks=ticks, xlabel="x (rad)", ylabel="y (rad)",
+            xlim=(-limit, limit),
+            ylim=(-limit, limit),
+            aspect="equal",
+            xticks=ticks,
+            yticks=ticks,
+            xlabel="x (rad)",
+            ylabel="y (rad)",
             title=f"{name}   ·   μ = {mu}   γ = {gamma}",
         )
         ax.grid(color="#e4ebef", lw=0.5)
@@ -139,20 +150,54 @@ def walk_movie():
     half = limit * fraction / zoom
     center = (brownian.min(0) + brownian.max(0)) / 2
     inset = left.inset_axes([0.03, 0.59, fraction, fraction])
-    inset.set(xlim=center[0] + np.array([-half, half]),
-              ylim=center[1] + np.array([-half, half]),
-              xticks=[], yticks=[], aspect="equal", facecolor="#f5faff")
+    inset.set(
+        xlim=center[0] + np.array([-half, half]),
+        ylim=center[1] + np.array([-half, half]),
+        xticks=[],
+        yticks=[],
+        aspect="equal",
+        facecolor="#f5faff",
+    )
     inset.spines[:].set(visible=True, color="#80aaca", linewidth=0.7)
-    left.indicate_inset_zoom(inset, edgecolor=BLUE, linewidth=0.65)
+    from matplotlib.patches import ConnectionPatch, Rectangle
+
+    left.add_patch(
+        Rectangle(
+            center - half, 2 * half, 2 * half, fill=False, ec=BLUE, lw=1.0, zorder=4
+        )
+    )
+    # Connect corresponding outer corners, explicitly overriding auto-selection.
+    for x, y in ((0, 0), (1, 1)):
+        point = center + half * (2 * np.array([x, y]) - 1)
+        left.add_artist(
+            ConnectionPatch(
+                xyA=point,
+                coordsA=left.transData,
+                xyB=(x, y),
+                coordsB=inset.transAxes,
+                linestyle=(0, (3, 2)),
+                color=BLUE,
+                lw=1,
+                zorder=3,
+            )
+        )
     left.text(0.57, 0.80, f"{zoom}× zoom", transform=left.transAxes, color=BLUE)
     bar = 10 * zoom / (2 * limit)
-    left.plot([0.57, 0.57 + bar], [0.72, 0.72], transform=left.transAxes,
-              color=INK, solid_capstyle="butt", lw=1.5)
+    left.plot(
+        [0.57, 0.57 + bar],
+        [0.72, 0.72],
+        transform=left.transAxes,
+        color=INK,
+        solid_capstyle="butt",
+        lw=1.5,
+    )
     left.text(0.73, 0.72, "10 rad", transform=left.transAxes, va="center")
 
     artists = []
     for ax, p, col in (
-        (left, brownian, BLUE), (inset, brownian, BLUE), (axes[1], levy, RED)
+        (left, brownian, BLUE),
+        (inset, brownian, BLUE),
+        (axes[1], levy, RED),
     ):
         (line,) = ax.plot([], [], color=col, lw=0.8 if ax is inset else 1.1)
         (dot,) = ax.plot([], [], "o", color=INK, ms=4, zorder=3)
@@ -203,6 +248,26 @@ def spatial():
         axes[j].add_collection(segments)
         axes[j].scatter(*path[[0, -1]].T, c=[INK, RED], s=12, zorder=3)
         axes[j].set_title(f"Full field, μ = {mu}")
+        from mpl_toolkits.axes_grid1.anchored_artists import AnchoredSizeBar
+
+        # The bar length is in the same physical units as the plotted trajectory.
+        span = np.ptp(axes[j].get_xlim())
+        value = 10 ** np.floor(np.log10(span / 4))
+        length = max(c * value for c in (1, 2, 5) if c * value <= span / 4)
+        bar = AnchoredSizeBar(
+            axes[j].transData,
+            length,
+            f"{length:g} {'mrad' if j == 0 else 'rad'}",
+            loc="lower left" if j == 0 else "upper left",
+            pad=0.35,
+            borderpad=0.3,
+            sep=3,
+            color=INK,
+            size_vertical=span / 90,
+            frameon=True,
+        )
+        bar.patch.set(edgecolor="none", facecolor="white", alpha=0.94)
+        axes[j].add_artist(bar)
         steps = np.linalg.norm(np.diff(paths, axis=1), axis=2)
         survival(axes[2], steps.ravel() / np.median(steps), color, f"μ = {mu}")
         a = axes[j + 3]
@@ -254,8 +319,79 @@ def spatial():
     finish(fig, "field")
 
 
+def plot_intervals(f, trials, title=None):
+    from measures import binned_density, fit_gaps, gap_bins
+
+    gaps = np.concatenate([g for _, g in trials])
+    fit = fit_gaps(gaps)
+    lo, hi = fit["window"]
+    # All points inside the fitted window have exactly the bins used for regression.
+    upper = max(hi + 1, gaps.max() + 1)
+    edges = np.unique(
+        np.r_[np.arange(1, lo), gap_bins(), np.rint(np.geomspace(hi + 1, upper, 6))]
+    ).astype(int)
+    x, y = binned_density(gaps, edges)
+    f.loglog(x[y > 0], y[y > 0], "o", ms=3.4, color=RED, zorder=3)
+    xx = np.array([lo, hi], dtype=float)
+    f.plot(xx, np.exp(fit["log_intercept"]) * xx ** fit["slope"], color=INK, lw=1.6)
+    f.text(
+        0.96,
+        0.94,
+        f"αₛᵢₘ = {fit['alpha_sim']:.3f}",
+        transform=f.transAxes,
+        ha="right",
+        va="top",
+    )
+    f.text(0.96, 0.83, f"Fit {lo}–{hi}", transform=f.transAxes, ha="right", va="top")
+    f.set(
+        title=title or f"{len(gaps):,} intervals, {len(trials)} trials",
+        xlabel="Interval (time units)",
+        ylabel="Probability density",
+    )
+
+
+def interval_controls():
+    """Compare both sides of the continuous threshold with fixed numerical settings."""
+    from basins import LOW_GAIN, MIRROR_GAIN
+    from measures import WINDOWS, fit_gaps, intervals, read
+    from network import MEMORY_GAIN
+
+    fig, axes = plate()
+    for ax, gain, stem in zip(
+        axes[:2], (LOW_GAIN, MIRROR_GAIN), ("returns-low", "returns-mirror")
+    ):
+        trials = list(intervals(read(stem)))
+        plot_intervals(ax, trials, f"m = {gain}  ·  {len(trials)} trials")
+    # Use common limits for the two empirical distributions.
+    for coord in ("x", "y"):
+        bounds = [getattr(ax, f"get_{coord}lim")() for ax in axes[:2]]
+        for ax in axes[:2]:
+            getattr(ax, f"set_{coord}lim")(
+                min(a for a, _ in bounds), max(b for _, b in bounds)
+            )
+    ax = axes[2]
+    for stem, m, color in (
+        ("returns", MEMORY_GAIN, INK),
+        ("returns-low", LOW_GAIN, BLUE),
+        ("returns-mirror", MIRROR_GAIN, GREEN),
+    ):
+        gaps = np.concatenate([g for _, g in intervals(read(stem))])
+        y = [fit_gaps(gaps, w)["alpha_sim"] for w in WINDOWS]
+        ax.plot(range(len(y)), y, "o-", color=color, label=f"m = {m}")
+    ax.set(
+        title="Window sensitivity",
+        ylabel="Log-density estimate α",
+        xlabel="Fit window",
+        xlim=(-0.3, 2.3),
+        ylim=(0, None),
+    )
+    ax.set_xticks(range(3), [f"{lo}–{hi}" for lo, hi in WINDOWS])
+    ax.legend(loc="upper left", handlelength=1.1)
+    finish(fig, "intervals")
+
+
 def memory():
-    from measures import density, intervals, rank_quartiles, read
+    from measures import intervals, rank_quartiles, read
 
     fig, axes = plate(rows=2)
     runs = [np.load(ROOT / f"memory-shared-{s}.npz") for s in range(31, 37)]
@@ -333,14 +469,7 @@ def memory():
         ylim=(0, None),
     )
     trials = list(intervals(read("returns")))
-    gaps = np.concatenate([g for _, g in trials])
-    x, y = density(gaps)
-    f.loglog(x, y, "o-", lw=0.9, color=RED)
-    f.set(
-        title=f"{len(gaps):,} intervals, {len(trials)} trials",
-        xlabel="Interval (time units)",
-        ylabel="Probability density",
-    )
+    plot_intervals(f, trials)
     finish(fig, "figure4")
 
     fig, (a, b, c, d, e, f) = plate(rows=2)
@@ -369,7 +498,7 @@ def memory():
         xlabel="Interval / median",
         title="Intervals before stopping",
         xscale="log",
-        xlim=(0.1, 30),
+        xlim=(0.1, None),
     )
     b.legend(loc="lower left")
     for trial, g in trials:
@@ -441,6 +570,7 @@ def main():
     phase()
     spatial()
     memory()
+    interval_controls()
 
 
 if __name__ == "__main__":

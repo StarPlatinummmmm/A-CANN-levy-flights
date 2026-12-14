@@ -39,7 +39,7 @@ OUT = Path("outputs")
 
 def plate(cols=3, rows=1):
     OUT.mkdir(exist_ok=True)
-    height = 210 / cols + 14
+    height = 210 / cols + 11
     fig, axes = plt.subplots(
         rows, cols, figsize=(210 / 25.4, rows * height / 25.4), squeeze=False, dpi=135
     )
@@ -69,10 +69,19 @@ def plate(cols=3, rows=1):
 def finish(fig, name):
     from matplotlib.ticker import FuncFormatter
 
+    def power_label(x, pos):
+        if x <= 0:
+            return ""
+        superscript = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+        return "10" + str(round(np.log10(x))).translate(superscript)
+
     for ax in fig.axes:
         for axis in (ax.xaxis, ax.yaxis):
             if axis.get_scale() == "log":
-                axis.set_major_formatter(FuncFormatter(lambda x, pos: f"{x:g}"))
+                if axis.get_view_interval().min() < 0.001:
+                    axis.set_major_formatter(FuncFormatter(power_label))
+                else:
+                    axis.set_major_formatter(FuncFormatter(lambda x, pos: f"{x:g}"))
     for suffix in ("png", "pdf"):
         fig.savefig(OUT / f"{name}.{suffix}", dpi=180)
     plt.close(fig)

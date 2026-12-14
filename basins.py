@@ -8,22 +8,40 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from geometry import minimum_image
-from network import ITEMS, PERIOD, SpatialField, entries
+from network import (
+    ITEMS,
+    MEMORY_GAIN,
+    MEMORY_TAU,
+    MEMORY_TAU_V,
+    PERIOD,
+    SpatialField,
+    entries,
+)
 
 LAYOUTS = (31, 32, 33)
-STARTS = 32
+STARTS = 96
+# The continuous-field onset is a reference, not a bifurcation estimate for the memory layer.
+ONSET = MEMORY_TAU / MEMORY_TAU_V
+GAIN_SCAN = (ONSET, 0.48, MEMORY_GAIN, 0.64)
+SCAN_STARTS = 16
+# Extend the 0.08-spaced scan one step below the continuous-field onset.
+LOW_GAIN = 0.32
+# At equal distances on opposite sides of tau/tau_v, 0.56 maps to 0.24.
+MIRROR_GAIN = round(2 * ONSET - MEMORY_GAIN, 2)
 MAX_STEPS = 13441
 
 
-def trials(seed, shared=True):
+def trials(seed, shared=True, *, gain=MEMORY_GAIN, count=STARTS, stratified=True):
     """Keep one weight matrix per layout. Restart from a different cue and noise stream."""
-    model = SpatialField(seed=seed, shared=shared)
+    model = SpatialField(
+        seed=seed, shared=shared, memory_gain=gain, stratified=stratified
+    )
     tree = cKDTree(model.items, boxsize=PERIOD)
     chunk = bm.jit(lambda: bm.for_loop(model.step, bm.arange(128)))
     init = np.asarray(model.initial)
     offsets = np.rint((model.items - model.items[0]) / model.dx).astype(int)
     rng = np.random.default_rng(1000 + seed)
-    for start in rng.choice(ITEMS, STARTS, replace=False):
+    for start in rng.choice(ITEMS, STARTS, replace=False)[:count]:
         bm.random.seed(int(rng.integers(2**31)))
         model.u[:] = bm.asarray(np.roll(init, tuple(offsets[start]), axis=(0, 1)))
         model.v[:] = model.gain * model.u.value
@@ -85,16 +103,25 @@ def attraction(seed):
             )
 
 
-def run(shared=True):
+def run(shared=True, *, stratified=True, gain=MEMORY_GAIN):
     root = Path("results")
     root.mkdir(exist_ok=True)
-    name = "returns.csv" if shared else "returns-local.csv"
+    names = {
+        (True, True, MEMORY_GAIN): "returns.csv",
+        (False, True, MEMORY_GAIN): "returns-local.csv",
+        (True, False, MEMORY_GAIN): "returns-random.csv",
+        (True, True, LOW_GAIN): "returns-low.csv",
+        (True, True, MIRROR_GAIN): "returns-mirror.csv",
+    }
+    name = names[shared, stratified, gain]
     with (root / name).open("w") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(("layout", "cue", "repeat", "rank", "step", "item"))
         for seed in LAYOUTS:
             counts = []
-            for _, cue, repeat, events in trials(seed, shared=shared):
+            for _, cue, repeat, events in trials(
+                seed, shared=shared, stratified=stratified, gain=gain
+            ):
                 counts.append(len(events) - int(repeat))
                 w.writerows(
                     (seed, cue, repeat and k == len(events), k, t, i)
@@ -102,8 +129,23 @@ def run(shared=True):
                 )
                 f.flush()
             print("First return", seed, np.percentile(counts, [0, 50, 100]), flush=True)
-    if not shared:
+    if not shared or not stratified or gain != MEMORY_GAIN:
         return
+    # Same cues and noise streams at every gain, including the Table 2 baseline.
+    with (root / "gain-scan.csv").open("w") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(("gain", "layout", "cue", "repeat", "rank", "step", "item"))
+        for gain in GAIN_SCAN:
+            for seed in LAYOUTS:
+                for _, cue, repeat, events in trials(
+                    seed, gain=gain, count=SCAN_STARTS
+                ):
+                    w.writerows(
+                        (gain, seed, cue, repeat and k == len(events), k, t, i)
+                        for k, (t, i) in enumerate(events, 1)
+                    )
+                f.flush()
+            print("Gain scan", gain, flush=True)
     with (root / "basins.csv").open("w") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(("layout", "cue", "offset_sites", "x", "y", "last_300_steps_drift"))

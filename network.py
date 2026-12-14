@@ -16,10 +16,12 @@ ITEMS = 1600
 MEMORY_DT = 1.0
 MEMORY_SIZE = 120
 RADIUS = 0.0785
+MEMORY_TAU, MEMORY_TAU_V = 10.0, 25.0
+MEMORY_GAIN = 0.56
 CONDITIONS = {
     "Fixed field": (0.0, 0.0),
-    "Adaptation": (0.56, 0.0),
-    "Noisy adaptation": (0.56, 6.4),
+    "Adaptation": (MEMORY_GAIN, 0.0),
+    "Noisy adaptation": (MEMORY_GAIN, 6.4),
 }
 
 
@@ -64,6 +66,8 @@ class SpatialField(CANN2D_SFA):
         condition="Noisy adaptation",
         shared=True,
         stratified=True,
+        gamma=GAMMA,
+        memory_gain=None,
     ):
         self.memory = mu is None
         self.shared = shared
@@ -72,7 +76,7 @@ class SpatialField(CANN2D_SFA):
         n = MEMORY_SIZE if self.memory else size
         dx = PERIOD / n
         self.mass = 1.0 if self.memory else 4096 / np.pi**2 * dx**2
-        tau, tau_v = (10.0, 25.0) if self.memory else (1.0, 100.0)
+        tau, tau_v = (MEMORY_TAU, MEMORY_TAU_V) if self.memory else (1.0, 100.0)
         # The parent integrates decay. The feedback term below uses incoming U.
         super().__init__(
             length=n,
@@ -87,6 +91,8 @@ class SpatialField(CANN2D_SFA):
         self.phasor = bm.exp(1j * self.x)
         if self.memory:
             self.gain, sigma = CONDITIONS[condition]
+            if memory_gain is not None:
+                self.gain = memory_gain
             self.noise_v = sigma * np.sqrt(self.step_size) / tau_v
             layout, noise = np.random.SeedSequence(seed).spawn(2)
             coords = memory_sites(np.random.default_rng(layout), stratified)
@@ -102,7 +108,7 @@ class SpatialField(CANN2D_SFA):
             self.gain = (1 - mu) * tau / tau_v
             # A shared Gaussian gain perturbs the adaptation amplitude (Eq. 15).
             # Match the per-neuron variance when comparing shared and local noise.
-            sigma_m = 2 * np.sqrt(np.pi) * WIDTH * self.gain * GAMMA
+            sigma_m = 2 * np.sqrt(np.pi) * WIDTH * self.gain * gamma
             self.noise_v = sigma_m * np.sqrt(DT / tau_v)
             self.initial *= 10
         bm.random.seed(seed)
@@ -196,9 +202,9 @@ def recall(label, seed, steps=13441, *, stratified=True, shared=True):
     )
 
 
-def field(mu, seed, intervals=400, *, shared=True):
+def field(mu, seed, intervals=400, *, shared=True, gamma=GAMMA):
     stride = round(100 / DT)
-    path = SpatialField(mu=mu, seed=seed, shared=shared).trace(
+    path = SpatialField(mu=mu, seed=seed, shared=shared, gamma=gamma).trace(
         (intervals + 50) * stride + 1
     )
     sampled = np.unwrap(path, axis=0)[50 * stride :: stride]

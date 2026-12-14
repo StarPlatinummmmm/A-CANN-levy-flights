@@ -3,7 +3,9 @@
 import csv
 from pathlib import Path
 
+import brainpy.math as bm
 import numpy as np
+from canns.models.basic._base import BasicModel
 from scipy.optimize import brentq
 from scipy.special import digamma
 
@@ -14,32 +16,48 @@ BURN = 80
 DURATION = 512
 
 
-def simulate(mu, gamma, seed, dt):
-    """Integrate independent 2D walks in units of tau_v, sampling every tau_v."""
-    n = GROUPS * WALKERS_PER_GROUP
-    s = np.zeros((n, 2))
-    z = np.zeros_like(s)
-    delta = np.zeros((DURATION, n, 2))
-    sep = np.zeros_like(delta)
-    prev = z.copy()
-    # Each group has a distinct RNG; coordinate components share adaptation
-    # gain noise but have independent additive position-mode noise (SI Eq. 28).
-    rngs = [np.random.default_rng(child) for child in seed.spawn(GROUPS)]
-    substeps = round(1 / dt)
-    sigma_s = np.sqrt(2) * RADIUS * gamma  # Eq. (16), sigma_U = 0
-    for t in range(-BURN, DURATION):
-        normals = np.concatenate(
-            [g.standard_normal((substeps, WALKERS_PER_GROUP, 3)) for g in rngs], axis=1
+SEARCH_MU = (-0.4, -0.2, -0.1, -0.05, 0.0, 0.01, 0.05, 0.1, 0.2, 0.405, 0.6, 0.95)
+SEARCH_GAMMA = 0.9
+
+
+class ProjectedBump(BasicModel):
+    """CANNs model of the two position and two lag coordinates in Eqs. 14–16."""
+
+    def __init__(self, mu, gamma, dt):
+        super().__init__()
+        self.mu, self.gamma, self.dt = mu, gamma, dt
+        self.lag = bm.Variable(bm.zeros((GROUPS * WALKERS_PER_GROUP, 2)))
+
+    def update(self, noise):
+        s = self.lag.value
+        dt = self.dt
+        strength = self.gamma * np.sqrt(dt)
+        # Shared gain noise and two independent additive components.
+        self.lag.value = (
+            s
+            + (-self.mu * dt - strength * noise[:, :1]) * s
+            + (np.sqrt(2) * RADIUS * strength * noise[:, 1:])
         )
-        for noise in normals:
-            z += (1 - mu) * s * dt
-            s += (
-                -mu * dt - gamma * np.sqrt(dt) * noise[:, :1]
-            ) * s + sigma_s * np.sqrt(dt) * noise[:, 1:]
-        if t >= 0:
-            delta[t], sep[t] = z - prev, s
-        prev[:] = z
-    return delta, sep
+        return (1 - self.mu) * s * dt, self.lag.value
+
+
+def simulate(mu, gamma, seed, dt):
+    """Integrate the projected SDE and sample once per adaptation time constant."""
+    model = ProjectedBump(mu, gamma, dt)
+    substeps = round(1 / dt)
+    normals = np.concatenate(
+        [
+            np.random.default_rng(child).standard_normal(
+                ((BURN + DURATION) * substeps, WALKERS_PER_GROUP, 3)
+            )
+            for child in seed.spawn(GROUPS)
+        ],
+        axis=1,
+    )
+    increments, lag = bm.for_loop(model.update, bm.asarray(normals))
+    n = GROUPS * WALKERS_PER_GROUP
+    delta = np.asarray(increments, dtype=float).reshape(-1, substeps, n, 2).sum(axis=1)
+    return delta[BURN:], np.asarray(lag)[substeps - 1 :: substeps][BURN:]
 
 
 def estimate_df(separation):
@@ -104,16 +122,32 @@ def crossed_cells(start, end):
     return np.concatenate(cells)
 
 
-def efficiency(delta):
-    """Newly traversed cells per unit distance on the unbounded plane."""
-    scores = []
-    for walk in delta.transpose(1, 0, 2):
-        points = np.vstack((np.zeros(2), walk.cumsum(axis=0))) / RADIUS + 0.5
-        crossed = crossed_cells(points[:-1], points[1:])
-        scores.append(
-            (len(np.unique(crossed, axis=0)) - 1) / np.linalg.norm(walk, axis=1).sum()
-        )
-    return np.array(scores).reshape(GROUPS, WALKERS_PER_GROUP).mean(axis=1)
+def search_score(path):
+    """Unique cells per radian on the periodic field, excluding the starting cell."""
+    points = (path - path[0]) / RADIUS + 0.5
+    visited = crossed_cells(points[:-1], points[1:]) % round(2 * np.pi / RADIUS)
+    length = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
+    cells = len(np.unique(visited, axis=0)) - 1
+    return cells, length, cells / length if length else 0.0
+
+
+def search(out):
+    # Use the same nonlinear field across zero. The stationary lag law only
+    # describes the positive side and has no saturating wave speed.
+    from experiments import FIELD_SEEDS
+    from network import field
+
+    with (out / "search.csv").open("w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(("mu", "gamma", "seed", "cells", "length", "efficiency"))
+        for mu in SEARCH_MU:
+            for seed in FIELD_SEEDS:
+                path = field(mu, seed, gamma=SEARCH_GAMMA)
+                np.savez_compressed(out / f"search-{mu}-{seed}.npz", path=path)
+                score = search_score(path)
+                writer.writerow((mu, SEARCH_GAMMA, seed, *score))
+                print("Search", mu, seed, score, flush=True)
+                f.flush()
 
 
 def run():
@@ -129,15 +163,11 @@ def run():
     for (mu, gamma), seed in zip(conditions, seeds):
         delta, sep = simulate(mu, gamma, seed, 0.025)
         stats = summarize(mu, gamma, delta, sep)
-        search = efficiency(delta) if gamma == 0.9 else [None] * GROUPS
-        for row, score in zip(stats, search):
-            row["efficiency"] = score
         rows.extend(stats)
         print(
             mu,
             gamma,
             np.mean([r["fitted_lag_tail_exponent"] for r in stats]),
-            search[0],
             flush=True,
         )
         if gamma == 0.6:
@@ -146,6 +176,10 @@ def run():
         w = csv.DictWriter(f, fieldnames=rows[0], lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
+    # The movie uses a more mobile Brownian condition with the same random streams.
+    delta, _ = simulate(0.25, 0.6, np.random.SeedSequence(2021).spawn(1)[0], 0.025)
+    np.savez_compressed(out / "walks-0.25.npz", delta=delta)
+    search(out)
 
 
 if __name__ == "__main__":

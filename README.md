@@ -15,15 +15,15 @@
 
 ![Two projected bump trajectories far from and near the travelling-wave threshold](examples/walks.gif)
 
-*Both paths cover 512 adaptation time constants on the same spatial scale. At γ = 0.6, the animation compares a Brownian path (μ = 0.25, inset enlarged 2.5×) with a Lévy path (μ = 0.05).*
+*Both paths cover 512 adaptation time constants on the same spatial scale. The Brownian path at μ = 0.25 appears with a 2.5× inset alongside the Lévy path at μ = 0.05. Both use γ = 0.6 (Lévy–Brownian boundary μ = 0.18).*
 
 ## Overview
 
-Near the onset of spontaneous motion, noisy adaptation changes how far a bump moves. In the projected model, long displacements interrupt local exploration. Across 144 walks per condition, the ratio of the 99th percentile to the median step rises from **3.64 to 26.05** as μ falls from 0.95 to 0.05 at γ = 0.6.
+Near the travelling-wave boundary of a continuous attractor network, fluctuations in firing-rate adaptation interrupt local Brownian motion with long jumps. These intermittent excursions produce Lévy flights in the space of attractor states. In a Hopfield-like network, the same mechanism drives bursts of recall among discrete memories, suggesting a neural basis for the irregular timing of human free recall.
 
-The full simulations use [CANNs](https://pypi.org/project/canns/) for neural dynamics and [canns-lib](https://pypi.org/project/canns-lib/) for periodic geometry. In the [continuous field](examples/field.pdf), a shared fluctuation in adaptation produces long excursions near the travelling-wave threshold. Independent fluctuations of the same per-neuron variance give much shorter relative tails.
+At γ = 0.6, the ratio of the 99th percentile to the median step rises from **3.64 to 26.05** in the [projected model](examples/figure3.pdf) and from **2.56 to 47.00** in the [full neural field](examples/field.pdf) as μ falls from 0.95 to 0.05. In the [discrete network](examples/figure4.pdf), 288 trials yield 6,331 intervals before the first repeat. Over 10–100 time units the simulated density gives **αₛᵢₘ = 1.205** by log–log regression and **1.094** by discrete maximum likelihood. In [lower-gain simulations](examples/intervals.pdf) over the same interval range, the regression estimates fall to **0.878** at m = 0.32 and **0.845** at m = 0.24. The [interval analysis](validation/README.md) reports uncertainty and sensitivity to the fit window.
 
-In the [discrete network](examples/figure4.pdf), Hebbian weights store 1,600 patterns on a two-dimensional sheet. Retrieval proceeds in bursts. Across 96 starting cues, the median number of items recalled before the first repeat is **20.5** with shared fluctuations and **5** with independent fluctuations. The [paired trials](examples/returns.pdf) separate first-repeat recall from continuing exploration.
+The simulations use [CANNs](https://pypi.org/project/canns/) for the dynamics and [canns-lib](https://pypi.org/project/canns-lib/) for periodic geometry.
 
 ## Quick start
 
@@ -41,9 +41,9 @@ python reproduce.py all
 
 | Command | Output | Preview |
 |---|---|---|
-| `python reproduce.py reduced` | Projected walks, lag exponents and search scores | [Figure 3](examples/figure3.pdf) |
+| `python reproduce.py reduced` | Projected walks, lag exponents and a full-field search across μ = 0 | [Figure 3](examples/figure3.pdf) |
 | `python reproduce.py field` | Two distances to threshold × two noise conditions × four seeds | [Field](examples/field.pdf) |
-| `python reproduce.py recall` | Discrete memory, first returns and fixed-point probes | [Figure 4](examples/figure4.pdf) · [Controls](examples/returns.pdf) |
+| `python reproduce.py recall` | Discrete memory, first returns, gain and layout controls, and fixed-point probes | [Figure 4](examples/figure4.pdf) · [Controls](examples/returns.pdf) · [Interval fits](examples/intervals.pdf) |
 | `python reproduce.py figures` | Rebuild the plates and animation from the three runs | [Walks](examples/walks.gif) |
 | `python reproduce.py validate` | Check trajectories and summary statistics | [Metrics](validation/metrics.json) |
 
@@ -65,3 +65,10 @@ See [parameters](PARAMETERS.md), [reproduction instructions](REPRODUCIBILITY.md)
 ## License
 
 The reproduction code is available under the [MIT License](LICENSE).
+
+## Related A-CANN repositories
+
+- [Forward and reverse theta sequences](https://github.com/StarPlatinummmmm/A-CANN-place-cell-theta-sweeps) · eLife 2024
+- [Alternating theta sweeps](https://github.com/StarPlatinummmmm/A-CANN-alternating-theta-sweeps) · Current Biology 2025
+- [Hippocampal replay](https://github.com/StarPlatinummmmm/A-CANN-hippocampal-replay) · Nature Communications 2026
+- [Information broadcasting](https://github.com/StarPlatinummmmm/A-CANN-information-broadcasting) · Private repository

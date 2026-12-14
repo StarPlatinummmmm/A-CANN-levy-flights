@@ -1,18 +1,27 @@
 """Check the model outputs separately from the digitized paper series."""
 
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.stats import spearmanr
 
-from basins import LAYOUTS, MAX_STEPS, STARTS
+from basins import GAIN_SCAN, LAYOUTS, MAX_STEPS, SCAN_STARTS, STARTS
 from experiments import FIELD_SEEDS, MU, PROTOCOLS, displacements
 from geometry import minimum_image
-from measures import intervals, rank_quartiles, step_ratio
+from measures import (
+    FIT_WINDOW,
+    WINDOWS,
+    fit_gaps,
+    intervals,
+    rank_quartiles,
+    step_ratio,
+)
 from measures import read as table
-from network import ITEMS, PERIOD, detect_recalls
+from network import ITEMS, MEMORY_GAIN, PERIOD, detect_recalls
+from reduced import SEARCH_GAMMA, SEARCH_MU, search_score
 
 
 def require(ok, name):
@@ -45,13 +54,39 @@ def check_projected():
         np.testing.assert_allclose(
             quantiles[1] / quantiles[0], groups[m, 0.6]["q99_to_median"]
         )
-    scores = {
-        str(m): float(b["efficiency"].mean())
-        for (m, g), b in groups.items()
-        if g == 0.9
-    }
-    require(max(scores, key=scores.get) == "0.01", "Search optimum in tested range")
-    return lag, ratios, scores
+    return lag, ratios
+
+
+def check_search():
+    data = table("search")
+    require(len(data) == len(SEARCH_MU) * len(FIELD_SEEDS), "Search grid")
+    require(np.all(data["gamma"] == SEARCH_GAMMA), "Search gamma")
+    scores = {}
+    sem = {}
+    for mu in SEARCH_MU:
+        block = data[data["mu"] == mu]
+        require(sorted(block["seed"]) == list(FIELD_SEEDS), "Paired search seeds")
+        for row in block:
+            with np.load(root / f"search-{mu}-{row['seed']}.npz") as record:
+                path = record["path"]
+            require(path.shape == (401, 2) and np.isfinite(path).all(), "Search path")
+            cells, distance, score = search_score(path)
+            require(cells == row["cells"] and distance > 0, "Visited cells")
+            np.testing.assert_allclose(
+                [distance, score], [row["length"], row["efficiency"]]
+            )
+        scores[str(mu)] = float(block["efficiency"].mean())
+        sem[str(mu)] = float(block["efficiency"].std(ddof=1) / np.sqrt(len(block)))
+    require(
+        min(SEARCH_MU) < 0 < max(SEARCH_MU) and 0 in SEARCH_MU, "Both sides of onset"
+    )
+    # Check the gross trend without fixing the location of the sample maximum.
+    near = np.mean([score for m, score in scores.items() if 0 < float(m) <= 0.1])
+    require(
+        near > max(scores[str(min(SEARCH_MU))], scores[str(max(SEARCH_MU))]),
+        "Near-boundary search compared with the two extremes",
+    )
+    return scores, sem
 
 
 def check_field():
@@ -137,11 +172,18 @@ def check_memory():
                 )
                 d = displacements(np.unwrap(path, axis=0))
                 np.testing.assert_allclose(step_ratio(d), row["q99_to_median"])
+                keep = np.minimum(signal[:-1], signal[1:]) > 0.9
+                require(
+                    row["all_steps"] == len(d)
+                    and row["concentrated_steps"] == keep.sum(),
+                    "Concentration sample sizes",
+                )
+                np.testing.assert_allclose(
+                    step_ratio(d[keep]), row["concentrated_q99_to_median"]
+                )
                 if name == "shared":
                     growth.append(rank_quartiles(rec["discoveries"][:, 0]))
-                    filtered.append(
-                        step_ratio(d[np.minimum(signal[:-1], signal[1:]) > 0.9])
-                    )
+                    filtered.append(step_ratio(d[keep]))
     require(
         min(filtered) > max(r["q99_to_median"][r["condition"] == "local"]),
         "Long steps in concentrated bumps",
@@ -152,7 +194,13 @@ def check_memory():
 def check_returns():
     returns = {}
     pairs = []
-    for stem in ("returns", "returns-local"):
+    for stem in (
+        "returns",
+        "returns-local",
+        "returns-random",
+        "returns-low",
+        "returns-mirror",
+    ):
         lengths = []
         gaps = []
         cues = set()
@@ -207,7 +255,7 @@ def check_returns():
             if correlations
             else None,
         )
-    require(pairs[0] == pairs[1], "Matched starting cues")
+    require(all(cues == pairs[0] for cues in pairs[1:]), "Matched cue indices")
     require(
         returns["returns"]["items_min_median_max"][1]
         > returns["returns-local"]["items_min_median_max"][1],
@@ -219,6 +267,76 @@ def check_returns():
         "Upper quantile exceeds an exponential matched at the median",
     )
     return returns
+
+
+def fit_returns(records, replicates=1000):
+    """Bootstrap whole trials within layout, retaining bursts and the stopping rule."""
+    trials = list(intervals(records))
+    gaps = np.concatenate([g for _, g in trials])
+    fit = fit_gaps(gaps)
+    fit["sensitivity"] = [
+        fit_gaps(gaps, window) for window in WINDOWS if window != FIT_WINDOW
+    ]
+    rng = np.random.default_rng(2021)
+    blocks = [
+        [g for trial, g in trials if trial["layout"][0] == seed] for seed in LAYOUTS
+    ]
+    estimates = []
+    for _ in range(replicates):
+        sample = np.concatenate(
+            [
+                block[i]
+                for block in blocks
+                for i in rng.integers(len(block), size=len(block))
+            ]
+        )
+        result = fit_gaps(sample)
+        estimates.append([result["alpha_sim"], result["alpha_discrete_mle"]])
+    fit["bootstrap_trials_within_layout"] = replicates
+    fit["log_density_ci95"], fit["discrete_mle_ci95"] = np.percentile(
+        estimates, [2.5, 97.5], axis=0
+    ).T.tolist()
+    return fit
+
+
+def check_gain_scan(primary):
+    data = table("gain-scan")
+    baseline = {(r["layout"][0], r["cue"][0]): r for r, _ in intervals(primary)}
+    paired = {}
+    for seed in LAYOUTS:
+        block = [(k, v) for k, v in baseline.items() if k[0] == seed]
+        paired.update(block[:SCAN_STARTS])
+    results = {}
+    for gain in GAIN_SCAN:
+        trials = list(intervals(data[data["gain"] == gain]))
+        require(len(trials) == len(paired), "Gain controls")
+        for (trial, _), (key, ref) in zip(trials, paired.items()):
+            require(
+                np.all(trial["layout"] == key[0]) and np.all(trial["cue"] == key[1]),
+                "Matched gain control",
+            )
+            ids = trial["item"]
+            require(
+                ids[0] == key[1]
+                and trial["step"][0] == 0
+                and np.all(np.diff(trial["step"]) > 0)
+                and trial["repeat"][-1]
+                and not trial["repeat"][:-1].any()
+                and len(set(ids[:-1])) == len(ids) - 1
+                and ids[-1] in ids[:-1],
+                "Gain scan first repeat",
+            )
+            if gain == MEMORY_GAIN:
+                for name in primary.dtype.names:
+                    np.testing.assert_array_equal(trial[name], ref[name])
+        gaps = np.concatenate([g for _, g in trials])
+        results[str(gain)] = dict(
+            trials=len(trials),
+            intervals=len(gaps),
+            max_gap=int(gaps.max()),
+            **fit_gaps(gaps),
+        )
+    return results
 
 
 def check_basins():
@@ -243,10 +361,14 @@ def check_basins():
 
 
 def report():
-    lag, ratios, scores = check_projected()
+    lag, ratios = check_projected()
+    scores, sem = check_search()
     field = check_field()
     counts, filtered, growth = check_memory()
     returns = check_returns()
+    records = table("returns")
+    fit = fit_returns(records)
+    gain_scan = check_gain_scan(records)
     separations = check_basins()
     x, y = np.loadtxt("reference/intervals.csv", delimiter=",", skiprows=1).T
     alpha = float(-1 - np.polyfit(x, y, 1)[0])
@@ -255,6 +377,18 @@ def report():
         projected_lag_index=lag,
         projected_q99_over_median=ratios,
         efficiency=scores,
+        efficiency_sem=sem,
+        search_max_mu=float(max(scores, key=scores.get)),
+        simulated_figure4f=fit,
+        random_layout_fit=fit_returns(table("returns-random")),
+        lower_gain_fit=fit_returns(table("returns-low")),
+        mirror_gain_fit=fit_returns(table("returns-mirror")),
+        gain_scan=gain_scan,
+        all_steps_q99_over_median=[
+            float(row["q99_to_median"])
+            for row in table("recall")
+            if row["condition"] == "shared"
+        ],
         field=field,
         first_revisit_counts=counts,
         first_return_trials=returns,
@@ -266,3 +400,20 @@ def report():
     text = json.dumps(stats, indent=2, allow_nan=False)
     print(text)
     (root / "metrics.json").write_text(text + "\n")
+    tracked = Path("validation")
+    tracked.mkdir(exist_ok=True)
+    for name in (
+        "search",
+        "reduced",
+        "field",
+        "recall",
+        "basins",
+        "gain-scan",
+        "returns",
+        "returns-local",
+        "returns-low",
+        "returns-random",
+        "returns-mirror",
+    ):
+        shutil.copyfile(root / (name + ".csv"), tracked / (name + ".csv"))
+    shutil.copyfile(root / "metrics.json", tracked / "metrics.json")

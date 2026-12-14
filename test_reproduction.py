@@ -107,3 +107,52 @@ def test_stopped_intervals():
         dtype=[("rank", int), ("step", int), ("repeat", bool)],
     )
     assert [d.tolist() for t, d in intervals(records)] == [[4], [7]]
+
+
+def test_periodic_search():
+    from reduced import RADIUS, search_score
+
+    # Two complete traversals cover the same 20-cell row, excluding the start.
+    for direction in (1, -1):
+        path = np.array([[0, 0], [direction * 2 * PERIOD, 0]])
+        cells, distance, score = search_score(path)
+        assert cells == 19
+        np.testing.assert_allclose([distance, score], [2 * PERIOD, 19 / (2 * PERIOD)])
+    assert search_score(np.zeros((2, 2))) == (0, 0, 0)
+    assert search_score(np.array([[0, 0], [0.45 * RADIUS, 0]]))[0] == 0
+
+
+def test_density_endpoints():
+    from measures import binned_density, gap_bins
+
+    edges = gap_bins()
+    gaps = np.array([9, 10, 20, 99, 100, 101, 102])
+    _, density = binned_density(gaps, edges)
+    assert (edges[0], edges[-1]) == (10, 101)
+    np.testing.assert_allclose(density @ np.diff(edges), 4 / 7)
+
+
+def test_discrete_exponent_and_scaling_fit():
+    from measures import fit_gaps
+
+    # Deterministic quadrature for a known finite-support law, only for this unit test.
+    k = np.arange(10, 101)
+    sample = np.repeat(k, np.rint(1e6 * k**-1.6).astype(int))
+    result = fit_gaps(np.r_[1, sample, 101, 210])
+    assert result["n"] == sample.size
+    assert abs(result["alpha_discrete_mle"] - 0.6) < 0.001
+    assert abs(result["alpha_sim"] - 0.6) < 0.01
+    assert result["max_cdf_difference"] < 0.001
+
+
+def test_projected_lag_step():
+    from reduced import GROUPS, WALKERS_PER_GROUP, ProjectedBump
+
+    dt, gamma, mu = 0.025, 0.9, 0.2
+    model = ProjectedBump(mu, gamma, dt)
+    model.lag[:] = 1.0
+    noise = np.zeros((GROUPS * WALKERS_PER_GROUP, 3))
+    noise[:, 0] = 1
+    dz, lag = model.update(bm.asarray(noise))
+    np.testing.assert_allclose(dz, (1 - mu) * dt, rtol=1e-6)
+    np.testing.assert_allclose(lag, 1 - mu * dt - gamma * np.sqrt(dt), rtol=1e-6)

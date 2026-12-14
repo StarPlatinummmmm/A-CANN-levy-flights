@@ -19,16 +19,24 @@ def main():
         subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "test_reproduction.py"], check=True
         )
-    if task in ("reduced", "all"):
+    if task == "all":
+        # Independent processes isolate BrainPy's global simulation time step.
+        from concurrent.futures import ThreadPoolExecutor
+
+        def run_task(name):
+            subprocess.run([sys.executable, __file__, name], check=True)
+
+        workers = int(os.environ.get("ACANN_WORKERS", "1"))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(run_task, ("field", "recall", "reduced")))
+    if task == "reduced":
         import reduced
 
         reduced.run()
-    if task in ("field", "recall", "all"):
+    if task in ("field", "recall"):
         import experiments
 
-        for experiment in ("field", "recall"):
-            if task in (experiment, "all"):
-                experiments.run(experiment)
+        experiments.run(task)
     if task in ("figures", "all"):
         import plates
 

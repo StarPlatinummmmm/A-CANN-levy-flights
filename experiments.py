@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from measures import step_ratio
 from network import field, recall
 
 OUT = Path("results")
@@ -50,7 +51,8 @@ def summary(task):
             for seed in seeds:
                 with np.load(OUT / f"memory-{name}-{seed}.npz") as r:
                     d = displacements(np.unwrap(r["path"], axis=0))
-                    q = np.quantile(d, 0.99) / np.median(d)
+                    signal = r["concentration"]
+                    keep = np.minimum(signal[:-1], signal[1:]) > 0.9
                     rows.append(
                         dict(
                             condition=name,
@@ -58,7 +60,10 @@ def summary(task):
                             before_repeat=len(r["events"]),
                             repeat=bool(r["repeated"]),
                             distinct=int(r["distinct"]),
-                            q99_to_median=q,
+                            q99_to_median=step_ratio(d),
+                            all_steps=len(d),
+                            concentrated_steps=int(keep.sum()),
+                            concentrated_q99_to_median=step_ratio(d[keep]),
                             min_concentration=float(r["min_concentration"]),
                         )
                     )
@@ -87,6 +92,9 @@ def run(task):
                 np.savez_compressed(OUT / f"memory-{name}-{seed}.npz", **r)
         basins.run()
         basins.run(shared=False)
+        basins.run(stratified=False)
+        basins.run(gain=basins.LOW_GAIN)
+        basins.run(gain=basins.MIRROR_GAIN)
     else:
         raise ValueError(task)
     summary(task)
